@@ -1,22 +1,10 @@
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: mysql-pvc
-  namespace: bijouterie
-spec:
-  accessModes:
-    - ReadWriteOnce
-  resources:
-    requests:
-      storage: 1Gi
----
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: mysql
   namespace: bijouterie
 spec:
-  replicas: 
+  replicas: 1
   selector:
     matchLabels:
       app: mysql
@@ -27,10 +15,11 @@ spec:
     spec:
       containers:
         - name: mysql
-          image: mysql:8.4
-          args:
-            - "--mysql-native-password=ON"
-            - "--authentication-policy=mysql_native_password"
+          image: mysql:8.0
+          command:
+            - sh
+            - -c
+            - "rm -rf /var/lib/mysql/* /var/lib/mysql/.[!.]* /var/lib/mysql/..?* && exec docker-entrypoint.sh mysqld --default-authentication-plugin=mysql_native_password"
           ports:
             - containerPort: 3306
               name: mysql
@@ -44,24 +33,22 @@ spec:
               mountPath: /docker-entrypoint-initdb.d/01-init.sql
               subPath: 01-init.sql
           readinessProbe:
-            exec:
-              command:
-                - sh
-                - -c
-                - "mysqladmin ping -h 127.0.0.1 -uroot -p\"$MYSQL_ROOT_PASSWORD\" --silent"
-            initialDelaySeconds: 10
+            tcpSocket:
+              port: 3306
+            initialDelaySeconds: 90
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 36
           livenessProbe:
-            exec:
-              command:
-                - sh
-                - -c
-                - "mysqladmin ping -h 127.0.0.1 -uroot -p\"$MYSQL_ROOT_PASSWORD\" --silent"
-            initialDelaySeconds: 20
+            tcpSocket:
+              port: 3306
+            initialDelaySeconds: 300
             periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 15
       volumes:
         - name: mysql-storage
-          persistentVolumeClaim:
-            claimName: mysql-pvc
+          emptyDir: {}
         - name: init-sql
           configMap:
             name: mysql-init-sql
