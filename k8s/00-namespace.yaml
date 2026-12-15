@@ -1,4 +1,7 @@
+# Namespace dédié à l'application microservices Bijouterie
 apiVersion: v1
 kind: Namespace
 metadata:
   name: bijouterie
+  labels:
+    app: bijouterie

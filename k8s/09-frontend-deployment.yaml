@@ -1,0 +1,58 @@
+# Deployment frontend (2 replicas, image taguée explicitement, injection via configMapKeyRef)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: bijouterie
+  labels:
+    app: bijouterie
+    tier: frontend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: bijouterie
+      tier: frontend
+  template:
+    metadata:
+      labels:
+        app: bijouterie
+        tier: frontend
+    spec:
+      containers:
+        - name: frontend
+          # Tag explicite (jamais latest), mis à jour par le pipeline CI/CD
+          image: abdelaziz99142831/bijouterie-frontend:1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 80
+              name: http
+          # Injection unitaire via valueFrom (configMapKeyRef)
+          env:
+            - name: BACKEND_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: frontend-config
+                  key: BACKEND_URL
+            - name: MAX_UPLOAD_SIZE
+              valueFrom:
+                configMapKeyRef:
+                  name: frontend-config
+                  key: MAX_UPLOAD_SIZE
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "250m"
+              memory: "256Mi"
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 80
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 80
+            periodSeconds: 10

@@ -1,0 +1,64 @@
+# Deployment backend (2 replicas, image taguée explicitement, combinaison envFrom et valueFrom)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: bijouterie
+  labels:
+    app: bijouterie
+    tier: backend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: bijouterie
+      tier: backend
+  template:
+    metadata:
+      labels:
+        app: bijouterie
+        tier: backend
+    spec:
+      containers:
+        - name: backend
+          # Tag explicite (jamais latest), mis à jour par le pipeline CI/CD
+          image: abdelaziz99142831/bijouterie-backend:1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 3000
+              name: http
+          # Injection groupée de la ConfigMap non sensible via envFrom
+          envFrom:
+            - configMapRef:
+                name: backend-config
+          # Injection unitaire explicite des clés sensibles via secretKeyRef (valueFrom)
+          env:
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: backend-secret
+                  key: DB_USER
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: backend-secret
+                  key: DB_PASSWORD
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "300m"
+              memory: "512Mi"
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 3000
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /api/ready
+              port: 3000
+            initialDelaySeconds: 15
+            periodSeconds: 5
