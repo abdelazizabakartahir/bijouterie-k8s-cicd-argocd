@@ -27,7 +27,7 @@ pipeline {
         // Stage 2 : Construction des images Docker sans toucher aux dossiers sources
         stage('Build') {
             steps {
-                sh """
+                bat """
                     docker build -t ${FRONTEND_IMAGE}:${IMAGE_TAG} ./frontend
                     docker build -t ${BACKEND_IMAGE}:${IMAGE_TAG} ./backend
                     docker build -t ${DB_IMAGE}:${IMAGE_TAG} ./database
@@ -38,7 +38,7 @@ pipeline {
         // Stage 3 : Tag explicite (evite 'latest' comme tag cible dans les manifests)
         stage('Tag') {
             steps {
-                sh """
+                bat """
                     docker tag ${FRONTEND_IMAGE}:${IMAGE_TAG} ${FRONTEND_IMAGE}:v${BUILD_NUMBER}
                     docker tag ${BACKEND_IMAGE}:${IMAGE_TAG} ${BACKEND_IMAGE}:v${BUILD_NUMBER}
                     docker tag ${DB_IMAGE}:${IMAGE_TAG} ${DB_IMAGE}:v${BUILD_NUMBER}
@@ -54,8 +54,8 @@ pipeline {
                     usernameVariable: 'DH_USER',
                     passwordVariable: 'DH_TOKEN'
                 )]) {
-                    sh """
-                        echo "\$DH_TOKEN" | docker login -u "\$DH_USER" --password-stdin
+                    bat """
+                        echo %DH_TOKEN% | docker login -u "%DH_USER%" --password-stdin
                         docker push ${FRONTEND_IMAGE}:${IMAGE_TAG}
                         docker push ${BACKEND_IMAGE}:${IMAGE_TAG}
                         docker push ${DB_IMAGE}:${IMAGE_TAG}
@@ -67,24 +67,27 @@ pipeline {
         // Stage 5 : Mise a jour des tags frontend/backend dans k8s/ + commit/push avec [skip ci]
         stage('Update Manifests') {
             steps {
-                sh """
-                    if git log -1 --pretty=%B | grep -q "\\[skip ci\\]"; then
-                        echo "Dernier commit contient [skip ci] : mise a jour k8s ignoree."
+                powershell """
+                    \$lastMsg = git log -1 --pretty=%B
+                    if (\$lastMsg -match '\\[skip ci\\]') {
+                        Write-Output "Dernier commit contient [skip ci] : mise a jour k8s ignoree."
                         exit 0
-                    fi
+                    }
 
-                    sed -i "s|${FRONTEND_IMAGE}:[^[:space:]\\"']*|${FRONTEND_IMAGE}:${IMAGE_TAG}|g" k8s/09-frontend-deployment.yaml
-                    sed -i "s|${BACKEND_IMAGE}:[^[:space:]\\"']*|${BACKEND_IMAGE}:${IMAGE_TAG}|g" k8s/06-backend-deployment.yaml
+                    (Get-Content 'k8s/09-frontend-deployment.yaml') -replace '${FRONTEND_IMAGE}:[^\\s"'']*', '${FRONTEND_IMAGE}:${IMAGE_TAG}' | Set-Content 'k8s/09-frontend-deployment.yaml'
+                    (Get-Content 'k8s/06-backend-deployment.yaml')  -replace '${BACKEND_IMAGE}:[^\\s"'']*',  '${BACKEND_IMAGE}:${IMAGE_TAG}'  | Set-Content 'k8s/06-backend-deployment.yaml'
 
                     git config user.name "jenkins-ci"
                     git config user.email "jenkins-ci@local.invalid"
                     git add k8s/06-backend-deployment.yaml k8s/09-frontend-deployment.yaml
-                    if ! git diff --cached --quiet; then
+
+                    git diff --cached --quiet
+                    if (\$LASTEXITCODE -ne 0) {
                         git commit -m "ci(k8s): set image tags to ${IMAGE_TAG} [skip ci]"
                         git push origin HEAD:${GIT_BRANCH}
-                    else
-                        echo "Aucun changement dans k8s/."
-                    fi
+                    } else {
+                        Write-Output "Aucun changement dans k8s/."
+                    }
                 """
             }
         }
@@ -92,7 +95,7 @@ pipeline {
 
     post {
         always {
-            sh "docker logout || true"
+            bat "docker logout || exit /b 0"
         }
     }
 }
