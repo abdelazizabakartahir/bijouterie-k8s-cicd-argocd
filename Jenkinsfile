@@ -55,11 +55,21 @@ pipeline {
                     usernameVariable: 'DH_USER',
                     passwordVariable: 'DH_TOKEN'
                 )]) {
-                    bat """
-                        echo %DH_TOKEN% | docker login -u "%DH_USER%" --password-stdin
+                    powershell """
+                        \$env:DOCKER_CONFIG = Join-Path \$env:WORKSPACE '.docker'
+                        New-Item -ItemType Directory -Force -Path \$env:DOCKER_CONFIG | Out-Null
+                        \$token = \$env:DH_TOKEN.Trim()
+                        \$token | docker login -u \$env:DH_USER --password-stdin
+                        if (\$LASTEXITCODE -ne 0) { exit \$LASTEXITCODE }
+
                         docker push ${FRONTEND_IMAGE}:${IMAGE_TAG}
+                        if (\$LASTEXITCODE -ne 0) { exit \$LASTEXITCODE }
+
                         docker push ${BACKEND_IMAGE}:${IMAGE_TAG}
+                        if (\$LASTEXITCODE -ne 0) { exit \$LASTEXITCODE }
+
                         docker push ${DB_IMAGE}:${IMAGE_TAG}
+                        if (\$LASTEXITCODE -ne 0) { exit \$LASTEXITCODE }
                     """
                 }
             }
@@ -96,7 +106,13 @@ pipeline {
 
     post {
         always {
-            bat "docker logout || exit /b 0"
+            powershell """
+                \$env:DOCKER_CONFIG = Join-Path \$env:WORKSPACE '.docker'
+                docker logout 2>\$null
+                if (Test-Path \$env:DOCKER_CONFIG) {
+                    Remove-Item -Recurse -Force \$env:DOCKER_CONFIG
+                }
+            """
         }
     }
 }
