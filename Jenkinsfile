@@ -58,7 +58,8 @@ pipeline {
                     bat """
                         set "DOCKER_CONFIG=%WORKSPACE%\\.docker"
                         if not exist "%DOCKER_CONFIG%" mkdir "%DOCKER_CONFIG%"
-                        (echo %DH_TOKEN%) | docker login -u "%DH_USER%" --password-stdin
+                        set "PS=%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+                        "%PS%" -NoProfile -ExecutionPolicy Bypass -Command "\$u = [Environment]::GetEnvironmentVariable('DH_USER').Trim(); \$t = [Environment]::GetEnvironmentVariable('DH_TOKEN').Trim(); \$t | docker login -u \$u --password-stdin; if (\$LASTEXITCODE -ne 0) { exit \$LASTEXITCODE }"
                         if errorlevel 1 exit /b %errorlevel%
 
                         docker push ${FRONTEND_IMAGE}:${IMAGE_TAG}
