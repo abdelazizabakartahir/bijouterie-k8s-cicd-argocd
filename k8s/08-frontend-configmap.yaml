@@ -1,4 +1,4 @@
-# ConfigMap contenant les paramètres du reverse proxy Nginx du frontend
+# ConfigMap contenant les paramètres du microservice frontend et le script app.js corrigé
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -10,3 +10,16 @@ metadata:
 data:
   BACKEND_URL: "http://backend:3000"
   MAX_UPLOAD_SIZE: "6m"
+  app.js: |
+    fetch('/api/config').then(r => r.json()).then(c => {
+      document.getElementById('shopName').textContent = c.shopName;
+      document.getElementById('servedBy').textContent = 'API servie par : ' + c.servedBy;
+    });
+    fetch('/api/bijoux').then(r => r.json()).then(bijoux => {
+      document.getElementById('grid').innerHTML = bijoux.map(b => `
+        <div class="card">
+          <h3>${b.nom}</h3>
+          <p>${b.prix} ${b.currency || 'XOF'}</p>
+        </div>
+      `).join('');
+    });

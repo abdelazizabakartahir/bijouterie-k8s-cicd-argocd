@@ -1,4 +1,4 @@
-# Deployment frontend (2 replicas, image taguée explicitement, injection via configMapKeyRef)
+# Deployment frontend (2 replicas, image taguée explicitement, injection via valueFrom / configMapKeyRef)
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -21,13 +21,11 @@ spec:
     spec:
       containers:
         - name: frontend
-          # Tag explicite (jamais latest), mis à jour par le pipeline CI/CD
           image: abdelaziz99142831/bijouterie-frontend:1
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 80
               name: http
-          # Injection unitaire via valueFrom (configMapKeyRef)
           env:
             - name: BACKEND_URL
               valueFrom:
@@ -39,6 +37,10 @@ spec:
                 configMapKeyRef:
                   name: frontend-config
                   key: MAX_UPLOAD_SIZE
+          volumeMounts:
+            - name: frontend-app-js
+              mountPath: /usr/share/nginx/html/js/app.js
+              subPath: app.js
           resources:
             requests:
               cpu: "100m"
@@ -56,3 +58,10 @@ spec:
               path: /healthz
               port: 80
             periodSeconds: 10
+      volumes:
+        - name: frontend-app-js
+          configMap:
+            name: frontend-config
+            items:
+              - key: app.js
+                path: app.js

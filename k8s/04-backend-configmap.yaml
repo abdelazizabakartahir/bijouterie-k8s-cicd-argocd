@@ -12,6 +12,7 @@ data:
   DB_HOST: "mysql"
   DB_PORT: "3306"
   DB_NAME: "bijouterie"
+  # Nom de boutique modifié temporairement pour la Capture 7
   SHOP_NAME: "Maison Aurore"
   CURRENCY: "EUR"
   MAX_FILE_SIZE_MB: "5"
