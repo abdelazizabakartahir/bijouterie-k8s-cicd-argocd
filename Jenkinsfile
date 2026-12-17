@@ -2,7 +2,7 @@ pipeline {
     agent any
 
     environment {
-        PATH = "C:\\Windows\\System32;C:\\Windows;C:\\Windows\\System32\\Wbem;C:\\Program Files\\Docker\\Docker\\resources\\bin;C:\\Program Files\\Git\\cmd;${PATH}"
+        PATH = "C:\\Windows\\System32;C:\\Windows\\System32\\WindowsPowerShell\\v1.0;C:\\Windows;C:\\Windows\\System32\\Wbem;C:\\Program Files\\Docker\\Docker\\resources\\bin;C:\\Program Files\\Git\\cmd;${PATH}"
         DOCKERHUB_USER = 'abdelaziz99142831'
         FRONTEND_IMAGE = "${DOCKERHUB_USER}/bijouterie-frontend"
         BACKEND_IMAGE  = "${DOCKERHUB_USER}/bijouterie-backend"
@@ -55,21 +55,20 @@ pipeline {
                     usernameVariable: 'DH_USER',
                     passwordVariable: 'DH_TOKEN'
                 )]) {
-                    powershell """
-                        \$env:DOCKER_CONFIG = Join-Path \$env:WORKSPACE '.docker'
-                        New-Item -ItemType Directory -Force -Path \$env:DOCKER_CONFIG | Out-Null
-                        \$token = \$env:DH_TOKEN.Trim()
-                        \$token | docker login -u \$env:DH_USER --password-stdin
-                        if (\$LASTEXITCODE -ne 0) { exit \$LASTEXITCODE }
+                    bat """
+                        set "DOCKER_CONFIG=%WORKSPACE%\\.docker"
+                        if not exist "%DOCKER_CONFIG%" mkdir "%DOCKER_CONFIG%"
+                        (echo %DH_TOKEN%) | docker login -u "%DH_USER%" --password-stdin
+                        if errorlevel 1 exit /b %errorlevel%
 
                         docker push ${FRONTEND_IMAGE}:${IMAGE_TAG}
-                        if (\$LASTEXITCODE -ne 0) { exit \$LASTEXITCODE }
+                        if errorlevel 1 exit /b %errorlevel%
 
                         docker push ${BACKEND_IMAGE}:${IMAGE_TAG}
-                        if (\$LASTEXITCODE -ne 0) { exit \$LASTEXITCODE }
+                        if errorlevel 1 exit /b %errorlevel%
 
                         docker push ${DB_IMAGE}:${IMAGE_TAG}
-                        if (\$LASTEXITCODE -ne 0) { exit \$LASTEXITCODE }
+                        if errorlevel 1 exit /b %errorlevel%
                     """
                 }
             }
@@ -78,27 +77,23 @@ pipeline {
         // Stage 5 : Mise a jour des tags frontend/backend dans k8s/ + commit/push avec [skip ci]
         stage('Update Manifests') {
             steps {
-                powershell """
-                    \$lastMsg = git log -1 --pretty=%B
-                    if (\$lastMsg -match '\\[skip ci\\]') {
-                        Write-Output "Dernier commit contient [skip ci] : mise a jour k8s ignoree."
-                        exit 0
-                    }
-
-                    (Get-Content 'k8s/09-frontend-deployment.yaml') -replace '${FRONTEND_IMAGE}:[^\\s"'']*', '${FRONTEND_IMAGE}:${IMAGE_TAG}' | Set-Content 'k8s/09-frontend-deployment.yaml'
-                    (Get-Content 'k8s/06-backend-deployment.yaml')  -replace '${BACKEND_IMAGE}:[^\\s"'']*',  '${BACKEND_IMAGE}:${IMAGE_TAG}'  | Set-Content 'k8s/06-backend-deployment.yaml'
+                bat """
+                    set "PS=%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+                    "%PS%" -NoProfile -ExecutionPolicy Bypass -Command "\$msg = git log -1 --pretty=%%B; if (\$msg -match '\\[skip ci\\]') { exit 0 }; (Get-Content 'k8s/09-frontend-deployment.yaml') -replace '${FRONTEND_IMAGE}:[^\\s\"'']*', '${FRONTEND_IMAGE}:${IMAGE_TAG}' | Set-Content 'k8s/09-frontend-deployment.yaml'; (Get-Content 'k8s/06-backend-deployment.yaml') -replace '${BACKEND_IMAGE}:[^\\s\"'']*', '${BACKEND_IMAGE}:${IMAGE_TAG}' | Set-Content 'k8s/06-backend-deployment.yaml'"
+                    if errorlevel 1 exit /b %errorlevel%
 
                     git config user.name "jenkins-ci"
                     git config user.email "jenkins-ci@local.invalid"
                     git add k8s/06-backend-deployment.yaml k8s/09-frontend-deployment.yaml
 
                     git diff --cached --quiet
-                    if (\$LASTEXITCODE -ne 0) {
+                    if errorlevel 1 (
                         git commit -m "ci(k8s): set image tags to ${IMAGE_TAG} [skip ci]"
                         git push origin HEAD:${GIT_BRANCH}
-                    } else {
-                        Write-Output "Aucun changement dans k8s/."
-                    }
+                        if errorlevel 1 exit /b %errorlevel%
+                    ) else (
+                        echo Aucun changement dans k8s/.
+                    )
                 """
             }
         }
@@ -106,12 +101,10 @@ pipeline {
 
     post {
         always {
-            powershell """
-                \$env:DOCKER_CONFIG = Join-Path \$env:WORKSPACE '.docker'
-                docker logout 2>\$null
-                if (Test-Path \$env:DOCKER_CONFIG) {
-                    Remove-Item -Recurse -Force \$env:DOCKER_CONFIG
-                }
+            bat """
+                set "DOCKER_CONFIG=%WORKSPACE%\\.docker"
+                docker logout >nul 2>&1
+                if exist "%DOCKER_CONFIG%" rmdir /s /q "%DOCKER_CONFIG%"
             """
         }
     }
