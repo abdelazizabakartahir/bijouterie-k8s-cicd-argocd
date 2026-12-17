@@ -78,30 +78,38 @@ pipeline {
         // Stage 5 : Mise a jour des tags frontend/backend dans k8s/ + commit/push avec [skip ci]
         stage('Update Manifests') {
             steps {
-                bat """
-                    > update_manifests.ps1 echo \$msg = git log -1 --pretty=%%B
-                    >> update_manifests.ps1 echo if (\$msg -match '\\[skip ci\\]') { exit 0 }
-                    >> update_manifests.ps1 echo (Get-Content -Raw 'k8s/09-frontend-deployment.yaml') -replace '${FRONTEND_IMAGE}:[^\\s"''\\r\\n]+', '${FRONTEND_IMAGE}:${IMAGE_TAG}' ^| Set-Content -NoNewline 'k8s/09-frontend-deployment.yaml'
-                    >> update_manifests.ps1 echo (Get-Content -Raw 'k8s/06-backend-deployment.yaml') -replace '${BACKEND_IMAGE}:[^\\s"''\\r\\n]+', '${BACKEND_IMAGE}:${IMAGE_TAG}' ^| Set-Content -NoNewline 'k8s/06-backend-deployment.yaml'
+                powershell """
+                    \$ErrorActionPreference = 'Stop'
+                    \$msg = git log -1 --pretty=%B
+                    if (\$msg -match '\\[skip ci\\]') {
+                        Write-Output 'Commit [skip ci] detecte, mise a jour des manifests ignoree.'
+                        exit 0
+                    }
 
-                    set "PS=%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
-                    "%PS%" -NoProfile -ExecutionPolicy Bypass -File "update_manifests.ps1"
-                    set "RC=%errorlevel%"
-                    if exist "update_manifests.ps1" del /f /q "update_manifests.ps1"
-                    if not "%RC%"=="0" exit /b %RC%
+                    \$feFile = 'k8s/09-frontend-deployment.yaml'
+                    \$beFile = 'k8s/06-backend-deployment.yaml'
+
+                    \$feContent = Get-Content -Raw -Path \$feFile
+                    \$feUpdated = \$feContent -replace '${FRONTEND_IMAGE}:[^\\s"''\\r\\n]+', '${FRONTEND_IMAGE}:${IMAGE_TAG}'
+                    Set-Content -NoNewline -Path \$feFile -Value \$feUpdated
+
+                    \$beContent = Get-Content -Raw -Path \$beFile
+                    \$beUpdated = \$beContent -replace '${BACKEND_IMAGE}:[^\\s"''\\r\\n]+', '${BACKEND_IMAGE}:${IMAGE_TAG}'
+                    Set-Content -NoNewline -Path \$beFile -Value \$beUpdated
 
                     git config user.name "jenkins-ci"
                     git config user.email "jenkins-ci@local.invalid"
-                    git add k8s/06-backend-deployment.yaml k8s/09-frontend-deployment.yaml
+                    git add \$feFile \$beFile
 
                     git diff --cached --quiet
-                    if errorlevel 1 (
+                    if (\$LASTEXITCODE -ne 0) {
                         git commit -m "ci(k8s): set image tags to ${IMAGE_TAG} [skip ci]"
+                        if (\$LASTEXITCODE -ne 0) { exit \$LASTEXITCODE }
                         git push origin HEAD:${GIT_BRANCH}
-                        if errorlevel 1 exit /b %errorlevel%
-                    ) else (
-                        echo Aucun changement dans k8s/.
-                    )
+                        if (\$LASTEXITCODE -ne 0) { exit \$LASTEXITCODE }
+                    } else {
+                        Write-Output 'Aucun changement dans k8s/.'
+                    }
                 """
             }
         }
