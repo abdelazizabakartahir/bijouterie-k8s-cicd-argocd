@@ -79,9 +79,16 @@ pipeline {
         stage('Update Manifests') {
             steps {
                 bat """
+                    > update_manifests.ps1 echo \$msg = git log -1 --pretty=%%B
+                    >> update_manifests.ps1 echo if (\$msg -match '\\[skip ci\\]') { exit 0 }
+                    >> update_manifests.ps1 echo (Get-Content -Raw 'k8s/09-frontend-deployment.yaml') -replace '${FRONTEND_IMAGE}:[^\\s"''\\r\\n]+', '${FRONTEND_IMAGE}:${IMAGE_TAG}' ^| Set-Content -NoNewline 'k8s/09-frontend-deployment.yaml'
+                    >> update_manifests.ps1 echo (Get-Content -Raw 'k8s/06-backend-deployment.yaml') -replace '${BACKEND_IMAGE}:[^\\s"''\\r\\n]+', '${BACKEND_IMAGE}:${IMAGE_TAG}' ^| Set-Content -NoNewline 'k8s/06-backend-deployment.yaml'
+
                     set "PS=%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
-                    "%PS%" -NoProfile -ExecutionPolicy Bypass -Command "\$msg = git log -1 --pretty=%%B; if (\$msg -match '\\[skip ci\\]') { exit 0 }; (Get-Content 'k8s/09-frontend-deployment.yaml') -replace '${FRONTEND_IMAGE}:[^\\s\"'']*', '${FRONTEND_IMAGE}:${IMAGE_TAG}' | Set-Content 'k8s/09-frontend-deployment.yaml'; (Get-Content 'k8s/06-backend-deployment.yaml') -replace '${BACKEND_IMAGE}:[^\\s\"'']*', '${BACKEND_IMAGE}:${IMAGE_TAG}' | Set-Content 'k8s/06-backend-deployment.yaml'"
-                    if errorlevel 1 exit /b %errorlevel%
+                    "%PS%" -NoProfile -ExecutionPolicy Bypass -File "update_manifests.ps1"
+                    set "RC=%errorlevel%"
+                    if exist "update_manifests.ps1" del /f /q "update_manifests.ps1"
+                    if not "%RC%"=="0" exit /b %RC%
 
                     git config user.name "jenkins-ci"
                     git config user.email "jenkins-ci@local.invalid"
