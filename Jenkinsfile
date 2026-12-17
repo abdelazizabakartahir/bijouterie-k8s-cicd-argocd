@@ -2,6 +2,7 @@ pipeline {
     agent any
 
     environment {
+        PATH = "C:\\Windows\\System32;C:\\Windows;C:\\Windows\\System32\\Wbem;C:\\Program Files\\Docker\\Docker\\resources\\bin;C:\\Program Files\\Git\\cmd;${PATH}"
         DOCKERHUB_USER = 'abdelaziz99142831'
         FRONTEND_IMAGE = "${DOCKERHUB_USER}/bijouterie-frontend"
         BACKEND_IMAGE  = "${DOCKERHUB_USER}/bijouterie-backend"
