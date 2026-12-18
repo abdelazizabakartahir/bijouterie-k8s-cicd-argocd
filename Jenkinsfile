@@ -78,10 +78,29 @@ pipeline {
         // Stage 5 : Mise a jour des tags frontend/backend dans k8s/ + commit/push avec [skip ci]
         stage('Update Manifests') {
             steps {
+                script {
+                    def psScript = """
+\$ErrorActionPreference = 'Stop'
+\$msg = git log -1 --pretty=%B
+if (\$msg -match '\\[skip ci\\]') {
+    Write-Output 'Commit [skip ci] detecte, mise a jour ignoree.'
+    exit 0
+}
+
+\$fe = 'k8s/09-frontend-deployment.yaml'
+\$be = 'k8s/06-backend-deployment.yaml'
+
+(Get-Content -Raw \$fe) -replace '${FRONTEND_IMAGE}:[^\\s"'']+', '${FRONTEND_IMAGE}:${IMAGE_TAG}' | Set-Content -NoNewline \$fe
+(Get-Content -Raw \$be) -replace '${BACKEND_IMAGE}:[^\\s"'']+', '${BACKEND_IMAGE}:${IMAGE_TAG}' | Set-Content -NoNewline \$be
+"""
+                    writeFile file: 'update_manifests.ps1', text: psScript
+                }
                 bat """
                     set "PS=%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
-                    "%PS%" -NoProfile -ExecutionPolicy Bypass -Command "\$ErrorActionPreference = 'Stop'; \$msg = git log -1 --pretty=%%B; if (\$msg -match '\\[skip ci\\]') { Write-Output 'Commit [skip ci] detecte, mise a jour ignoree.'; exit 0 }; \$fe = 'k8s/09-frontend-deployment.yaml'; \$be = 'k8s/06-backend-deployment.yaml'; (Get-Content -Raw \$fe) -replace '${FRONTEND_IMAGE}:[^\\s\"'']+', '${FRONTEND_IMAGE}:${IMAGE_TAG}' | Set-Content -NoNewline \$fe; (Get-Content -Raw \$be) -replace '${BACKEND_IMAGE}:[^\\s\"'']+', '${BACKEND_IMAGE}:${IMAGE_TAG}' | Set-Content -NoNewline \$be"
-                    if errorlevel 1 exit /b %errorlevel%
+                    "%PS%" -NoProfile -ExecutionPolicy Bypass -File "update_manifests.ps1"
+                    set "RC=%errorlevel%"
+                    if exist "update_manifests.ps1" del /f /q "update_manifests.ps1"
+                    if not "%RC%"=="0" exit /b %RC%
 
                     git config user.name "jenkins-ci"
                     git config user.email "jenkins-ci@local.invalid"
