@@ -78,38 +78,24 @@ pipeline {
         // Stage 5 : Mise a jour des tags frontend/backend dans k8s/ + commit/push avec [skip ci]
         stage('Update Manifests') {
             steps {
-                powershell """
-                    \$ErrorActionPreference = 'Stop'
-                    \$msg = git log -1 --pretty=%B
-                    if (\$msg -match '\\[skip ci\\]') {
-                        Write-Output 'Commit [skip ci] detecte, mise a jour des manifests ignoree.'
-                        exit 0
-                    }
-
-                    \$feFile = 'k8s/09-frontend-deployment.yaml'
-                    \$beFile = 'k8s/06-backend-deployment.yaml'
-
-                    \$feContent = Get-Content -Raw -Path \$feFile
-                    \$feUpdated = \$feContent -replace '${FRONTEND_IMAGE}:[^\\s"''\\r\\n]+', '${FRONTEND_IMAGE}:${IMAGE_TAG}'
-                    Set-Content -NoNewline -Path \$feFile -Value \$feUpdated
-
-                    \$beContent = Get-Content -Raw -Path \$beFile
-                    \$beUpdated = \$beContent -replace '${BACKEND_IMAGE}:[^\\s"''\\r\\n]+', '${BACKEND_IMAGE}:${IMAGE_TAG}'
-                    Set-Content -NoNewline -Path \$beFile -Value \$beUpdated
+                bat """
+                    set "PS=%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+                    "%PS%" -NoProfile -ExecutionPolicy Bypass -Command "\$ErrorActionPreference = 'Stop'; \$msg = git log -1 --pretty=%%B; if (\$msg -match '\\[skip ci\\]') { Write-Output 'Commit [skip ci] detecte, mise a jour ignoree.'; exit 0 }; \$fe = 'k8s/09-frontend-deployment.yaml'; \$be = 'k8s/06-backend-deployment.yaml'; (Get-Content -Raw \$fe) -replace '${FRONTEND_IMAGE}:[^\\s\"'']+', '${FRONTEND_IMAGE}:${IMAGE_TAG}' | Set-Content -NoNewline \$fe; (Get-Content -Raw \$be) -replace '${BACKEND_IMAGE}:[^\\s\"'']+', '${BACKEND_IMAGE}:${IMAGE_TAG}' | Set-Content -NoNewline \$be"
+                    if errorlevel 1 exit /b %errorlevel%
 
                     git config user.name "jenkins-ci"
                     git config user.email "jenkins-ci@local.invalid"
-                    git add \$feFile \$beFile
+                    git add k8s/06-backend-deployment.yaml k8s/09-frontend-deployment.yaml
 
                     git diff --cached --quiet
-                    if (\$LASTEXITCODE -ne 0) {
+                    if errorlevel 1 (
                         git commit -m "ci(k8s): set image tags to ${IMAGE_TAG} [skip ci]"
-                        if (\$LASTEXITCODE -ne 0) { exit \$LASTEXITCODE }
+                        if errorlevel 1 exit /b %errorlevel%
                         git push origin HEAD:${GIT_BRANCH}
-                        if (\$LASTEXITCODE -ne 0) { exit \$LASTEXITCODE }
-                    } else {
-                        Write-Output 'Aucun changement dans k8s/.'
-                    }
+                        if errorlevel 1 exit /b %errorlevel%
+                    ) else (
+                        echo Aucun changement dans k8s/.
+                    )
                 """
             }
         }
