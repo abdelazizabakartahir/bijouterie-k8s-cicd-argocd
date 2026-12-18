@@ -18,14 +18,12 @@ pipeline {
     }
 
     stages {
-        // Stage 1 : Recuperation du code source depuis la branche main
         stage('Checkout') {
             steps {
                 git branch: "${GIT_BRANCH}", url: "${GIT_REPO_URL}"
             }
         }
 
-        // Stage 2 : Construction des images Docker sans toucher aux dossiers sources
         stage('Build') {
             steps {
                 bat """
@@ -36,7 +34,6 @@ pipeline {
             }
         }
 
-        // Stage 3 : Tag explicite (evite 'latest' comme tag cible dans les manifests)
         stage('Tag') {
             steps {
                 bat """
@@ -47,7 +44,6 @@ pipeline {
             }
         }
 
-        // Stage 4 : Connexion Docker Hub via 'dockerhub-credentials' et push des images
         stage('Push') {
             steps {
                 withCredentials([usernamePassword(
@@ -75,7 +71,6 @@ pipeline {
             }
         }
 
-        // Stage 5 : Mise a jour des tags frontend/backend dans k8s/ + commit/push avec [skip ci]
         stage('Update Manifests') {
             steps {
                 script {
@@ -110,12 +105,24 @@ if (\$msg -match '\\[skip ci\\]') {
                     if errorlevel 1 (
                         git commit -m "ci(k8s): set image tags to ${IMAGE_TAG} [skip ci]"
                         if errorlevel 1 exit /b %errorlevel%
-                        git push origin HEAD:${GIT_BRANCH}
-                        if errorlevel 1 exit /b %errorlevel%
                     ) else (
                         echo Aucun changement dans k8s/.
                     )
                 """
+                withCredentials([usernamePassword(
+                    credentialsId: 'github-credentials',
+                    usernameVariable: 'GH_USER',
+                    passwordVariable: 'GH_TOKEN'
+                )]) {
+                    bat """
+                        set "GIT_TERMINAL_PROMPT=0"
+                        git log -1 --pretty=%%B | findstr /C:"[skip ci]" >nul
+                        if not errorlevel 1 (
+                            git push "https://%GH_USER%:%GH_TOKEN%@github.com/abdelazizabakartahir/bijouterie-k8s-cicd-argocd.git" HEAD:${GIT_BRANCH}
+                            if errorlevel 1 exit /b %errorlevel%
+                        )
+                    """
+                }
             }
         }
     }
