@@ -1,84 +1,63 @@
-# Bijouterie — application microservices (CRUD bijoux en or)
+# Bijouterie (Maison Aurore) — Kubernetes, Jenkins & Argo CD
 
-Petite boutique en ligne de bijoux en or : catalogue, ajout, modification,
-suppression de bijoux, avec **photo** pour chaque bijou.
+Application microservices de gestion de bijoux en or (CRUD + photos stockées en base),
+industrialisée sur Kubernetes avec **Jenkins** (CI, double tag `build-22` / `v22`),
+**Docker Hub** (`abdelaziz99142831`) et **Argo CD** (CD / GitOps, synchronisation
+automatique, `prune`, `selfHeal`, `CreateNamespace=true`), sans modification du code
+applicatif (`frontend/`, `backend/`, `database/`).
 
-```
-Navigateur ──► frontend (Nginx :80) ──/api/*──► backend (Node.js :3000) ──► mysql (:3306)
-```
-
-| Service    | Dossier      | Technologie            | Port | Rôle                                                  |
-|------------|--------------|------------------------|------|-------------------------------------------------------|
-| `frontend` | `frontend/`  | Nginx 1.27 + HTML/JS   | 80   | Sert le site et relaie `/api/*` vers le backend        |
-| `backend`  | `backend/`   | Node.js 20 / Express   | 3000 | API REST CRUD, stockage des photos en base (BLOB)     |
-| `mysql`    | `database/`  | MySQL 8.4              | 3306 | Base `bijouterie`, table `bijoux` + données de démo   |
-
-## Lancer en local
-
-```bash
-cp .env.example .env          # facultatif
+```text
+Navigateur (NodePort :30080) ──► frontend (Nginx 1.27 :80) ──/api/*──► backend (Node.js 20 :3000) ──► mysql (MySQL 8.4 :3306)
+Architecture du dépôt
+Élément	Rôle	Détails / Références
+frontend/	Interface web + reverse proxy	Nginx 1.27 (:80), relaie /api/* vers BACKEND_URL
+backend/	API REST CRUD	Node.js 20 / Express (:3000), photos en LONGBLOB
+database/	Base relationnelle	MySQL 8.4 (:3306), base bijouterie
+k8s/	Manifests Kubernetes (00 à 10)	Namespace bijouterie, ConfigMap, Secret, Deployment, Service
+Jenkinsfile	Pipeline déclaratif CI	Job bijouterie-pipeline, build #22, tags build-22 et v22
+argocd/application.yaml	Déclaration GitOps	Application bijouterie surveillant k8s/ (branche main)
+rapport/rapport-Abdel-aziz-ABAKAR-TAHIR.pdf	Rapport de TP	Preuves locales, K8s, Jenkins, Docker Hub et Argo CD
+Lancement local (docker compose)
+bash
+cp .env.example .env
 docker compose up --build
-```
+Accès local : http://localhost:8080 (vérification de l'état healthy via docker compose ps).
+Arrêt : docker compose down (ou docker compose down -v pour purger le volume).
 
-Puis ouvrir <http://localhost:8080>.
+Variables d'environnement
+Backend
+Variable	Valeur / Exemple	Sensible	Description
+PORT	3000	Non	Port d'écoute de l'API
+DB_HOST	mysql	Non	Hôte MySQL (résolu via CoreDNS sur K8s)
+DB_PORT	3306	Non	Port MySQL
+DB_NAME	bijouterie	Non	Nom de la base
+DB_USER	(Secret backend-secret)	Oui	Utilisateur MySQL
+DB_PASSWORD	(Secret backend-secret)	Oui	Mot de passe MySQL
+SHOP_NAME	Maison Aurore	Non	Nom affiché sur le site
+CURRENCY	XOF (défaut app : EUR)	Non	Devise affichée (alignée sur les relevés interface)
+MAX_FILE_SIZE_MB	5	Non	Taille max d'une photo
+Frontend
+Variable	Exemple K8s	Description
+BACKEND_URL	http://backend:3000	Cible du reverse proxy Nginx
+MAX_UPLOAD_SIZE	6m	Taille max d'une requête d'upload
+MySQL
+Clés externalisées dans mysql-secret : MYSQL_ROOT_PASSWORD, MYSQL_DATABASE,
+MYSQL_USER, MYSQL_PASSWORD.
 
-Arrêter : `docker compose down` (ajouter `-v` pour effacer aussi les données MySQL).
+Endpoints REST principaux
+Méthode	Route	Rôle
+GET	/api/health	Liveness probe
+GET	/api/ready	Readiness probe (vérifie la base)
+GET	/api/config	Configuration publique + pod (servedBy)
+GET	/api/bijoux	Liste (?categorie=...&q=...)
+GET	/api/bijoux/:id	Détail d'un bijou
+GET	/api/bijoux/:id/photo	Photo (LONGBLOB)
+POST	/api/bijoux	Création (multipart/form-data)
+PUT	/api/bijoux/:id	Modification
+DELETE	/api/bijoux/:id	Suppression
+CI/CD & GitOps
+Docker Hub : abdelaziz99142831/bijouterie-{frontend,backend,mysql}
+(tags build-22 et v22, sans latest dans les manifests).
 
-## Variables d'environnement
-
-### backend
-| Variable                    | Défaut          | Sensible | Description                              |
-|-----------------------------|-----------------|----------|------------------------------------------|
-| `PORT`                      | `3000`          | non      | Port d'écoute de l'API                    |
-| `DB_HOST`                   | *(obligatoire)* | non      | Hôte MySQL (nom du service)               |
-| `DB_PORT`                   | `3306`          | non      | Port MySQL                                |
-| `DB_NAME`                   | *(obligatoire)* | non      | Nom de la base                            |
-| `DB_USER`                   | *(obligatoire)* | **oui**  | Utilisateur MySQL                         |
-| `DB_PASSWORD`               | *(obligatoire)* | **oui**  | Mot de passe MySQL                        |
-| `SHOP_NAME`                 | `Maison Aurore` | non      | Nom affiché sur le site                   |
-| `CURRENCY`                  | `EUR`           | non      | Devise des prix (code ISO 4217)           |
-| `MAX_FILE_SIZE_MB`          | `5`             | non      | Taille max d'une photo                    |
-| `DB_CONNECT_RETRIES`        | `30`            | non      | Nb de tentatives de connexion au démarrage|
-| `DB_CONNECT_RETRY_DELAY_MS` | `3000`          | non      | Délai entre deux tentatives               |
-
-### frontend
-| Variable          | Défaut                 | Description                                  |
-|-------------------|------------------------|----------------------------------------------|
-| `BACKEND_URL`     | `http://backend:3000`  | URL interne du backend (reverse proxy Nginx) |
-| `MAX_UPLOAD_SIZE` | `6m`                   | Taille max d'une requête (upload photo)      |
-
-### mysql
-`MYSQL_ROOT_PASSWORD`, `MYSQL_DATABASE`, `MYSQL_USER`, `MYSQL_PASSWORD` (toutes obligatoires).
-
-## API REST
-
-| Méthode  | Route                    | Description                                       |
-|----------|--------------------------|---------------------------------------------------|
-| `GET`    | `/api/health`            | Liveness : le processus répond                    |
-| `GET`    | `/api/ready`             | Readiness : la base est joignable (503 sinon)     |
-| `GET`    | `/api/config`            | Configuration publique + nom du pod (`servedBy`)  |
-| `GET`    | `/api/bijoux`            | Liste (`?categorie=bague&q=or`)                   |
-| `GET`    | `/api/bijoux/:id`        | Détail                                            |
-| `GET`    | `/api/bijoux/:id/photo`  | Photo du bijou                                    |
-| `POST`   | `/api/bijoux`            | Création (`multipart/form-data`, champ `photo`)   |
-| `PUT`    | `/api/bijoux/:id`        | Modification (photo facultative, `supprimerPhoto=true`) |
-| `DELETE` | `/api/bijoux/:id`        | Suppression                                       |
-
-Champs d'un bijou : `nom`, `description`, `categorie` (`bague`, `collier`,
-`bracelet`, `boucles`, `pendentif`, `montre`), `carat` (9, 14, 18, 22, 24),
-`poids_g`, `prix`, `stock`.
-
-Exemple :
-```bash
-curl -F nom="Bague Test" -F categorie=bague -F carat=18 -F poids_g=3.5 \
-     -F prix=450 -F stock=2 -F photo=@bague.jpg http://localhost:8080/api/bijoux
-```
-
-## Remarques techniques
-
-- Les photos sont stockées **dans MySQL** (colonne `LONGBLOB`) : le backend ne
-  garde aucun fichier sur disque, il peut donc tourner avec plusieurs replicas.
-- Le backend crée la table si elle n'existe pas et réessaie de se connecter à
-  MySQL tant que la base n'est pas prête.
-- Le frontend n'appelle que des URL relatives (`/api/...`) ; seul le frontend a
-  besoin d'être exposé à l'extérieur.
+Argo CD : historique incluant 1a4d2e7 (déploiement initial) et 8f68625
+(passage du frontend de 2 à 3 réplicas), sans kubectl apply manuel après amorçage.
